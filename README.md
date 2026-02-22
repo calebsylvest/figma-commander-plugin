@@ -1,15 +1,15 @@
 ---
 created: 2026-02-20
-updated: 2026-02-20
+updated: 2026-02-22
 type: project-spec
-project: figma-voice-plugin
-tags: [#side-project, #active]
+project: figma-commander-plugin
+tags: #side-project, #active
 status: active
 ---
 
-# Figma Commander (Voice + Command Plugin)
+# Figma Commander
 
-A Figma plugin that lets you control spacing, sizing, alignment, and other layout properties via voice commands or typed text — without mousing to the control panel.
+A Figma plugin that lets you control spacing, sizing, alignment, and other layout properties via typed commands — without mousing to the control panel.
 
 ---
 
@@ -19,17 +19,27 @@ Figma's control panels require constant mouse travel to adjust properties like g
 
 ## Solution
 
-A persistent plugin panel with a command interface:
+A persistent plugin panel with a typed command interface:
 
 - **Type** commands: `gap 8`, `opacity 50`, `radius 4`, `width 200`
-- **Speak** commands: say "gap eight" → executes instantly
-- Voice stays active while you work in the canvas — no focus switching required
+- Commands execute instantly on the current Figma selection
+- Command history lets you re-run recent commands with one click
 
 ---
 
-## Key Design Decision: Voice Sidesteps the Focus Problem
+## Known Constraint: The Focus Problem
 
-Figma plugins can't intercept global keyboard shortcuts (the plugin iframe loses keyboard focus when you click the canvas). But the Web Speech API captures audio at the browser level — it **keeps listening even when the canvas has focus**. Voice is therefore the best path to truly hands-free layout control.
+Figma plugins run in a sandboxed iframe. When you click the canvas, the plugin loses keyboard focus — meaning typed commands require clicking back into the plugin text field first. This is an inherent Figma platform limitation with no in-plugin workaround.
+
+---
+
+## Why Voice Was Considered (and Ruled Out)
+
+The original PRD proposed using the Web Speech API (`webkitSpeechRecognition`) to capture voice commands. The assumption was that microphone input operates at the browser audio layer and would remain active regardless of iframe focus — making voice a hands-free solution to the focus problem above.
+
+**This assumption was incorrect.** Figma Desktop does not grant microphone permissions to plugins. The plugin iframe runs in a restricted sandbox that blocks access to `getUserMedia` and the Web Speech API. Voice input is not viable within a Figma plugin without an external companion tool (e.g., a browser extension or OS-level app).
+
+The plugin proceeds as a typed-command tool. Voice may be revisited via a companion approach in a future version.
 
 ---
 
@@ -75,34 +85,23 @@ Figma plugins can't intercept global keyboard shortcuts (the plugin iframe loses
 
 ---
 
-## Voice Modes
-
-| Mode | How it works |
-|---|---|
-| **Toggle** | Click mic button → start listening → click again to stop |
-| **Push-to-talk** | Click and hold mic button → speak → release |
-
-Voice mode preference is saved per user.
-
----
-
 ## Roadmap
 
 ### v1 (MVP)
 - Typed command input with Enter to execute
-- Voice toggle mode (mic on/off button)
-- Push-to-talk (hold mic button)
 - All commands in the Command Reference above
-- Command history (last 10 commands, clickable to re-run)
+- Command history (last 20 commands, clickable to re-run)
 - Current selection info in panel header
 - Error feedback for unrecognized commands
 
 ### v2
-- Word-number normalization ("eight" → 8, "fifty" → 50)
-- Configurable hotkey for push-to-talk
-- Custom command aliases (e.g., "card gap" → `gap 16 padding 24`)
+- Custom command aliases (e.g., `card` → `gap 16 padding 24`)
+- Persist command history across sessions via `figma.clientStorage`
 - Undo last command button
 - Figma Community plugin listing
+
+### Future (needs companion tool)
+- Voice input via Chrome extension or OS-level app (Raycast, Alfred)
 
 ---
 
