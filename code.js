@@ -45,14 +45,20 @@ async function executeCommand(parsed, raw) {
 
   try {
     switch (parsed.command) {
-      case 'gap':
-        return applyToAll(selection, node => setGap(node, parsed.value));
+      case 'gap': {
+        const r = await resolveNumericArg(parsed);
+        if (!r.success) return r;
+        return applyToAll(selection, node => setGap(node, r.value));
+      }
 
       case 'padding':
         return applyToAll(selection, node => setPadding(node, parsed.top, parsed.right, parsed.bottom, parsed.left));
 
-      case 'padding-side':
-        return applyToAll(selection, node => setPaddingSide(node, parsed.side, parsed.value));
+      case 'padding-side': {
+        const r = await resolveNumericArg(parsed);
+        if (!r.success) return r;
+        return applyToAll(selection, node => setPaddingSide(node, parsed.side, r.value));
+      }
 
       case 'direction':
         return applyToAll(selection, node => setDirection(node, parsed.value));
@@ -61,28 +67,56 @@ async function executeCommand(parsed, raw) {
         return applyToAll(selection, node => applyAutoLayout(node));
 
       case 'width':
-        return applyToAll(selection, node => setSize(node, 'width', parsed.value, parsed.sizing));
+        if (!parsed.sizing) {
+          const r = await resolveNumericArg(parsed);
+          if (!r.success) return r;
+          return applyToAll(selection, node => setSize(node, 'width', r.value, null));
+        }
+        return applyToAll(selection, node => setSize(node, 'width', null, parsed.sizing));
 
       case 'height':
-        return applyToAll(selection, node => setSize(node, 'height', parsed.value, parsed.sizing));
+        if (!parsed.sizing) {
+          const r = await resolveNumericArg(parsed);
+          if (!r.success) return r;
+          return applyToAll(selection, node => setSize(node, 'height', r.value, null));
+        }
+        return applyToAll(selection, node => setSize(node, 'height', null, parsed.sizing));
 
-      case 'font-size':
-        return await applyToAllAsync(selection, node => setFontSize(node, parsed.value));
+      case 'font-size': {
+        const r = await resolveNumericArg(parsed);
+        if (!r.success) return r;
+        return await applyToAllAsync(selection, node => setFontSize(node, r.value));
+      }
 
       case 'font-weight':
         return await applyToAllAsync(selection, node => setFontWeight(node, parsed.value));
 
-      case 'line-height':
-        return await applyToAllAsync(selection, node => setLineHeight(node, parsed.value));
+      case 'line-height': {
+        const r = await resolveNumericArg(parsed);
+        if (!r.success) return r;
+        return await applyToAllAsync(selection, node => setLineHeight(node, r.value));
+      }
 
-      case 'letter-spacing':
-        return await applyToAllAsync(selection, node => setLetterSpacing(node, parsed.value));
+      case 'letter-spacing': {
+        const r = await resolveNumericArg(parsed);
+        if (!r.success) return r;
+        return await applyToAllAsync(selection, node => setLetterSpacing(node, r.value));
+      }
 
-      case 'opacity':
-        return applyToAll(selection, node => setOpacity(node, parsed.value));
+      case 'opacity': {
+        const r = await resolveNumericArg(parsed);
+        if (!r.success) return r;
+        return applyToAll(selection, node => setOpacity(node, r.value));
+      }
 
-      case 'radius':
-        return applyToAll(selection, node => setRadius(node, parsed.value));
+      case 'radius': {
+        const r = await resolveNumericArg(parsed);
+        if (!r.success) return r;
+        return applyToAll(selection, node => setRadius(node, r.value));
+      }
+
+      case 'text-style':
+        return await applyToAllAsync(selection, node => applyTextStyle(node, parsed.name));
 
       default:
         return { success: false, message: `Unknown command: ${parsed.command}` };
@@ -127,6 +161,37 @@ async function applyToAllAsync(nodes, fn) {
   }
 
   return { success: true, message: `Applied to ${applied}/${nodes.length} node${nodes.length !== 1 ? 's' : ''}` };
+}
+
+// ─── Variable resolution ──────────────────────────────────────────────────────
+
+async function resolveNumericArg(parsed) {
+  if (!parsed.variableToken) {
+    return { success: true, value: parsed.value };
+  }
+
+  const token = parsed.variableToken;
+
+  try {
+    const variables = figma.variables.getLocalVariables('FLOAT');
+    const match = variables.find(v => {
+      const name = v.name.toLowerCase();
+      const t = token.toLowerCase();
+      // Match exact name or last segment of a slash-separated path (e.g. Spacing/sm → sm)
+      return name === t || name.endsWith('/' + t);
+    });
+
+    if (!match) return { success: false, message: `Variable $${token} not found` };
+
+    const collection = figma.variables.getVariableCollectionById(match.variableCollectionId);
+    const val = match.valuesByMode[collection.defaultModeId];
+
+    if (typeof val !== 'number') return { success: false, message: `$${token} is not a number` };
+
+    return { success: true, value: val };
+  } catch (e) {
+    return { success: false, message: 'Variables API unavailable' };
+  }
 }
 
 // ─── Individual command implementations ───────────────────────────────────────
@@ -177,7 +242,6 @@ function applyAutoLayout(node) {
 
 function setSize(node, dimension, value, sizing) {
   if ('layoutSizingHorizontal' in node && sizing) {
-    // Use layout sizing for auto layout children
     if (dimension === 'width') {
       node.layoutSizingHorizontal = sizing; // 'FILL' | 'HUG' | 'FIXED'
     } else {
@@ -199,7 +263,6 @@ function setSize(node, dimension, value, sizing) {
 async function setFontSize(node, value) {
   if (value === null) return { success: false, message: 'Missing value' };
 
-  // Find text nodes (direct or nested)
   const textNodes = findTextNodes(node);
   if (textNodes.length === 0) return { success: false, message: 'No text layers in selection' };
 
@@ -255,6 +318,27 @@ function setRadius(node, value) {
   if (value === null || value === undefined) return { success: false, message: 'Missing value' };
   if (!('cornerRadius' in node)) return { success: false, message: `${node.type} doesn't support corner radius` };
   node.cornerRadius = value;
+  return { success: true };
+}
+
+async function applyTextStyle(node, name) {
+  const styles = figma.getLocalTextStyles();
+  const query = name.toLowerCase();
+
+  const match = styles.find(s => {
+    const n = s.name.toLowerCase();
+    // Match exact name or last segment of slash path (e.g. "Type/Body" → "body")
+    return n === query || n.endsWith('/' + query);
+  });
+
+  if (!match) return { success: false, message: `Text style "${name}" not found` };
+
+  const textNodes = findTextNodes(node);
+  if (textNodes.length === 0) return { success: false, message: 'No text layers in selection' };
+
+  for (const t of textNodes) {
+    t.textStyleId = match.id;
+  }
   return { success: true };
 }
 
